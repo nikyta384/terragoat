@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта инфраструктуры TerraGoat</title>
+<style>
+:root{--bg:#f4f6f8;--panel:#fff;--zone:#e9eef2;--ink:#17232d;--mute:#566774;--line:#c3cdd5;--edge:#6d7f8c;--accent:#0b66c3;
+--critical:#b3142b;--high:#c2500a;--medium:#8a6a00;--low:#5b6b78;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#11181e;--panel:#1c262e;--zone:#162028;--ink:#e6edf2;--mute:#9fb0bc;--line:#3a4954;--edge:#8295a2;--accent:#6bb2ff;
+--critical:#ff7285;--high:#ff9a57;--medium:#e3bd45;--low:#a3b3bf}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:24px 24px 12px}
+h1{margin:0 0 4px;font-size:26px;line-height:1.2}
+header p{margin:0;color:var(--mute);max-width:75ch}
+.views{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+button{font:inherit;font-size:15px;padding:7px 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+button:focus-visible,.node:focus-visible .box{outline:3px solid var(--accent);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:12px 24px 24px;align-items:start}
+.map{overflow-x:auto}
+svg{display:block;width:100%;min-width:900px;height:auto}
+svg text{font-family:inherit;fill:var(--ink)}
+.zone{fill:var(--zone);stroke:var(--line)}
+.ztitle{font-size:15px;font-weight:650}
+.node{cursor:pointer;outline:none}
+.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.node:hover .box{stroke:var(--accent)}
+.ghost .box{stroke-dasharray:6 5;fill:none}
+.nt{font-size:15.5px;font-weight:650}
+svg .ns{font-size:13px;fill:var(--mute)}
+.edge path{fill:none;stroke:var(--edge);stroke-width:1.8}
+.edge.broken path{stroke-dasharray:6 5}
+.edge text{font-size:13px;paint-order:stroke;stroke:var(--zone);stroke-width:5px;stroke-linejoin:round}
+.edge.on path{stroke:var(--accent);stroke-width:3}
+.dim{opacity:.22}
+.sel .box{stroke:var(--accent);stroke-width:3.5}
+.near .box{stroke:var(--accent)}
+aside{position:sticky;top:16px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px;max-height:calc(100vh - 32px);overflow:auto}
+aside h2{margin:0 0 2px;font-size:20px;line-height:1.3}
+aside h3{margin:16px 0 4px;font-size:15px}
+aside p{margin:8px 0}
+aside ul{margin:4px 0;padding-left:20px}
+code{font:13.5px ui-monospace,Menlo,monospace;color:var(--mute);overflow-wrap:anywhere}
+.lvl{font-weight:650}
+.critical{color:var(--critical)}.high{color:var(--high)}.medium{color:var(--medium)}.low{color:var(--low)}
+circle.critical{fill:var(--critical)}circle.high{fill:var(--high)}circle.medium{fill:var(--medium)}circle.low{fill:var(--low)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:14px;color:var(--mute)}
+.key span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:6px}
+.key b{font-weight:400}
+.link{padding:0;border:0;background:none;color:var(--accent);text-align:left;text-decoration:underline;font-size:inherit}
+@media(max-width:1100px){main{grid-template-columns:minmax(0,1fr)}aside{position:static;max-height:none}}
+@media(max-width:600px){header,main{padding-left:16px;padding-right:16px}}
+</style>
+</head>
+<body>
+<header>
+<h1>Карта инфраструктуры TerraGoat</h1>
+<p>Что описано в <code>terraform/aws</code> и как части связаны. Нажми на любой блок, чтобы увидеть его роль, связи и проблемы. Это карта кода: в AWS ничего не развёрнуто.</p>
+<div class="views" id="views" role="group" aria-label="Что показать"></div>
+<div class="key"><b>Точка на блоке — уровень проблемы из triage.md:</b><span class="critical">Critical</span><span class="high">High</span><span class="medium">Medium</span><span class="low">Low</span><b>Пунктир — связь, вероятно, не работает</b></div>
+</header>
+<main>
+<div class="map"><svg id="svg" viewBox="0 0 1280 1080" role="group" aria-label="Схема инфраструктуры">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+</svg></div>
+<aside id="info" aria-live="polite"></aside>
+</main>
+<script>
+const zones=[
+ [20,120,800,380,'Веб-сеть, 172.16.0.0/16'],
+ [850,120,410,380,'Сеть Kubernetes, 10.10.0.0/16'],
+ [20,540,800,360,'Файловые хранилища S3'],
+ [850,540,410,360,'Отдельные сервисы'],
+ [20,940,1240,125,'Доступы (IAM)']];
+// id: [x, y, ширина, название, подпись, файл, уровень, зачем, [проблемы], [связаны без стрелки]]
+const N={
+ net:[330,14,200,'Интернет','любой посетитель','',null,'Внешний мир. Стрелки отсюда показывают, до чего можно достучаться снаружи.',[]],
+ elb:[50,165,200,'Балансировщик','weblb, порт 80','elb.tf','low','Должен принимать посетителей сайта и передавать запросы серверу web_host.',['Стучится на порт 8000, а Apache слушает 80, и порт 8000 закрыт файрволом. Скорее всего, не работает.','Нет HTTPS.'],['sg']],
+ web:[50,280,200,'Сервер web_host','Apache, заглушка','ec2.tf','high','Отдаёт одну статичную страницу «Deployed via Terraform».',['High: AWS-ключи записаны прямо в стартовом скрипте.','Medium: SSH открыт всему интернету.'],['sg']],
+ ebs:[50,395,200,'Диск EBS','1 ГБ и его снимок','ec2.tf','medium','Дополнительный диск сервера web_host. С него также делается снимок.',['Диск и снимок не зашифрованы.']],
+ app:[330,280,200,'Сервер db_app','PHP-форма','db-app.tf','high','Единственное настоящее приложение: форма «имя и адрес», которая пишет сотрудников в MySQL и показывает их список.',['High: страница с данными сотрудников открыта всем, без входа и HTTPS.','High: пароль базы попадает в стартовый скрипт.','High: через роль сервер получает почти полный доступ к S3, EC2 и RDS.'],['sg']],
+ db:[330,395,200,'База MySQL','таблица EMPLOYEES','db-app.tf','high','Хранит сотрудников из PHP-формы. Размещена на две подсети веб-сети.',['Помечена как публичная. От интернета её защищает одно правило: порт 3306 открыт только для веб-сети.','Нет шифрования и резервных копий.','Пароль записан в коде.'],['r1']],
+ sg:[610,165,180,'Файрвол','web-node: 80 и 22','ec2.tf','medium','Одна группа правил (security group) на троих: web_host, db_app и балансировщик.',['Порты 80 и 22 открыты для всего интернета.'],['elb','web','app']],
+ eni:[610,280,180,'Сетевой интерфейс','ни к чему не подключён','ec2.tf',null,'Запасная сетевая карта web-eni. В коде её никто не использует.',[]],
+ flow:[610,395,180,'Журнал трафика','VPC Flow Logs','ec2.tf',null,'Записывает, кто с кем соединялся внутри веб-сети, и складывает записи в S3.',[]],
+ eks:[880,165,350,'Кластер EKS','панель управления Kubernetes','eks.tf','low','Заготовка под запуск контейнеров.',['Адрес API виден всему интернету. Войти всё равно можно только через IAM.','Журналы выключены.']],
+ s1:[880,280,165,'Подсеть 1','10.10.10.0/24, зона a','eks.tf',null,'Место для кластера в первой зоне доступности. Выхода в интернет у этой сети нет.',[]],
+ s2:[1065,280,165,'Подсеть 2','10.10.11.0/24, зона b','eks.tf',null,'Место для кластера во второй зоне доступности. EKS требует минимум две.',[]],
+ wrk:[880,395,350,'Рабочих узлов нет','приложения запускать негде','',null,'Этого блока в коде нет, он показан для понимания. Без рабочих узлов в кластере не на чем запускать приложения.',[],['eks']],
+ b1:[50,585,200,'data','файл клиентов','s3.tf','high','Бакет, в который Terraform кладёт customer-master.xlsx.',['High, пока не проверено, настоящие ли данные: в файле номера карт и CVV.','Medium: нет версий и журнала обращений.'],['r1','usr']],
+ xls:[50,695,200,'customer-master.xlsx','лежит прямо в git','s3.tf','high','Таблица клиентов из папки resources. Terraform загружает её в бакет data.',['Около 70 строк с номерами карт и CVV. Защита бакета не поможет, пока копия лежит в git.']],
+ b3:[50,805,200,'operations','операционные данные','s3.tf','medium','Отдельный бакет. В коде с другими частями не связан.',['Нет журнала обращений.'],['r1','usr']],
+ b2:[330,585,200,'financials','финансовые данные','s3.tf','medium','Отдельный бакет. В коде с другими частями не связан.',['Нет версий и журнала обращений.'],['r1','usr']],
+ b4:[330,695,200,'data-science','данные аналитиков','s3.tf','medium','Единственный бакет, у которого включён журнал обращений.',['Журнал, вероятно, не доставляется в бакет logs.'],['r1','usr']],
+ fb:[610,585,180,'flowlogs','записи трафика','ec2.tf','medium','Сюда попадает журнал трафика веб-сети.',['Нет версий и журнала обращений.'],['r1','usr']],
+ logs:[610,695,180,'logs','журналы обращений','s3.tf','medium','Принимает журнал обращений к бакету data-science. Шифруется своим ключом.',['AWS не доставляет такие журналы в бакет с шифрованием KMS.'],['r1','usr']],
+ kms:[610,805,180,'Ключ KMS','для бакета logs','kms.tf',null,'Ключ шифрования. Используется только для бакета logs.',[]],
+ es:[880,585,165,'Elasticsearch','поиск, мониторинг','es.tf','critical','База для поиска и аналитики. Судя по имени, задумана для мониторинга, но данные в неё в коде никто не отправляет.',['Доступ разрешён кому угодно и на любые действия. Атакующему нужен только адрес.','Это тема, с которой начинается починка.']],
+ rds:[1065,585,165,'9 кластеров RDS','app1 … app9','rds.tf','low','Почти одинаковые кластеры баз с разным сроком хранения копий. Серверов внутри нет, приложения к ним не подключены.',['Нет шифрования, сеть не указана.'],['r1']],
+ ecr:[880,695,165,'Хранилище ECR','Docker-образы','ecr.tf','low','Хранит собранный образ. Никто в коде этот образ не запускает, даже EKS.',['Метки образов можно перезаписать.','Образы не проверяются на уязвимости.']],
+ dkr:[1065,695,165,'Dockerfile','собирается локально','ecr.tf','low','Terraform сам собирает образ на твоём компьютере и отправляет его в ECR.',['Основа устарела: Python 3.7.','Контейнер работает от root.']],
+ lam:[880,805,165,'Lambda analysis','Node.js 12','lambda.tf','high','Функция «анализа» из одной строки. В коде её никто не вызывает.',['High: ключи записаны в переменных окружения.','Low: среда Node.js 12 устарела.'],['usr']],
+ nep:[1065,805,165,'Neptune','графовая база','neptune.tf','low','База для данных со связями. В коде к ней никто не подключается.',['Нет шифрования и входа через IAM.']],
+ r1:[50,980,200,'Роль db_app','ec2role','db-app.tf','high','Выдаёт серверу db_app права в AWS.',['Разрешены любые действия с S3, EC2 и RDS. Взлом одного сервера открывает почти всё.'],['db','rds','b1','b2','b3','b4','fb','logs']],
+ usr:[330,980,200,'Пользователь IAM','с ключом доступа','iam.tf','high','Отдельная учётная запись с постоянным ключом. Из кода не видно, кто ею пользуется.',['Разрешены любые действия с EC2, S3, Lambda и CloudWatch.'],['web','app','lam','b1','b2','b3','b4','fb','logs']],
+ r2:[880,980,165,'Роль Lambda','без прав','lambda.tf',null,'Нужна, чтобы функция могла запускаться. Никаких прав к ней не добавлено.',[]],
+ r3:[1065,980,165,'Роль EKS','стандартные права','eks.tf',null,'Позволяет AWS управлять кластером. Подключены две стандартные политики AWS.',[]]
+};
+// [откуда, куда, точки пути, подпись, x, y, не работает]
+const E=[
+ ['net','elb',[[330,42],[230,42],[230,165]],'HTTP 80',168,92],
+ ['net','web',[[350,70],[350,98],[280,98],[280,302],[250,302]],'80, 22',288,268],
+ ['net','app',[[430,70],[430,280]],'80, 22',440,225],
+ ['net','eks',[[530,32],[1150,32],[1150,165]],'API кластера',1160,92],
+ ['net','es',[[530,54],[835,54],[835,615],[880,615]],'открыто всем',745,92],
+ ['elb','web',[[150,225],[150,280]],'порт 8000',160,257,1],
+ ['web','ebs',[[150,340],[150,395]],'диск',160,372],
+ ['app','db',[[430,340],[430,395]],'3306, сотрудники',440,372],
+ ['flow','fb',[[700,455],[700,585]],'записи',710,522],
+ ['xls','b1',[[150,695],[150,645]],'загрузка',160,675],
+ ['b4','logs',[[530,725],[610,725]],'журнал',546,716,1],
+ ['kms','logs',[[700,805],[700,755]],'шифрует',710,785],
+ ['eks','s1',[[962,225],[962,280]],'',0,0],
+ ['eks','s2',[[1147,225],[1147,280]],'',0,0],
+ ['dkr','ecr',[[1065,725],[1045,725]],'',0,0],
+ ['r1','app',[[250,1010],[300,1010],[300,322],[330,322]],'права на S3, EC2, RDS',312,925],
+ ['r2','lam',[[962,980],[962,865]],'права',972,925],
+ ['r3','eks',[[1230,1010],[1246,1010],[1246,195],[1230,195]],'права',1200,925]
+];
+const views=[
+ ['Вся схема',null,'Здесь три почти не связанные части: веб-приложение, пустой Kubernetes и набор отдельных сервисов.',['Самая живая цепочка: интернет → db_app → MySQL.','EKS есть, но приложениям в нём негде работать.','Elasticsearch, RDS, Neptune и Lambda ни к чему не подключены.','Опаснее всего открытый Elasticsearch и широкие права сервера db_app.']],
+ ['Путь данных сотрудника',['net','app','db','r1'],'Посетитель открывает форму и вводит имя с адресом. Сервер db_app сохраняет их в MySQL.',['Входа и HTTPS на странице нет, поэтому список сотрудников видит любой.','Роль даёт db_app ещё и доступ к S3, EC2 и RDS, который форме не нужен.']],
+ ['Доступно из интернета',['net','elb','web','app','eks','es'],'Пять частей, до которых можно достучаться снаружи. Но «видно» не значит «пустят».',['Elasticsearch пускает кого угодно.','web_host и db_app открыты на портах 80 и 22.','API кластера EKS виден, но требует входа через IAM.','Балансировщик открыт, но до сервера, вероятно, не достучится.']],
+ ['Critical и High',Object.keys(N).filter(k=>['critical','high'].includes(N[k][6])),'Блоки, где есть проблемы уровня Critical или High по triage.md.',['Critical один: Elasticsearch.','Остальное: секреты в коде, широкие права, открытая страница сотрудников, MySQL и файл с номерами карт.']],
+ ['Ни с чем не связаны',['eni','b2','b3','es','rds','nep','usr'],'Блоки без рабочих связей с другими частями кода.',['До Elasticsearch можно дойти из интернета, но свои сервисы его не используют.','У пользователя IAM есть права на многое, но кто им пользуется, из кода не видно.']]
+];
+const NS='http://www.w3.org/2000/svg',svg=document.getElementById('svg'),info=document.getElementById('info'),H=60;
+const mk=(t,a,p,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt)e.textContent=txt;p.append(e);return e};
+const round=p=>{let d=`M${p[0]}`;for(let i=1;i<p.length-1;i++){const[a,b,c]=[p[i-1],p[i],p[i+1]],
+ s=q=>{const l=Math.hypot(q[0]-b[0],q[1]-b[1]),r=Math.min(10,l/2);return[b[0]+(q[0]-b[0])*r/l,b[1]+(q[1]-b[1])*r/l]};d+=`L${s(a)}Q${b} ${s(c)}`}return d+`L${p.at(-1)}`};
+for(const[x,y,w,h,t]of zones){mk('rect',{class:'zone',x,y,width:w,height:h,rx:10},svg);mk('text',{class:'ztitle',x:x+16,y:y+26},svg,t)}
+const edges=E.map(([a,b,p,t,x,y,br])=>{const g=mk('g',{class:'edge'+(br?' broken':'')},svg);mk('path',{d:round(p),'marker-end':'url(#a)'},g);return{a,b,t,br,g,x,y}});
+edges.forEach(e=>{if(e.t)mk('text',{x:e.x,y:e.y},e.g,e.t)});
+const els={};
+for(const id in N){const[x,y,w,t,s,,l]=N[id];
+ const g=els[id]=mk('g',{class:'node'+(id=='wrk'?' ghost':''),tabindex:0,role:'button','aria-label':`${t}, ${s}${l?', уровень '+l:''}`},svg);
+ mk('rect',{class:'box',x,y,width:w,height:H,rx:7},g);mk('text',{class:'nt',x:x+13,y:y+26},g,t);mk('text',{class:'ns',x:x+13,y:y+46},g,s);
+ if(l)mk('circle',{class:l,cx:x+w-13,cy:y+13,r:5.5},g);
+ g.onclick=()=>pick(id);g.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();pick(id)}}}
+const btns=views.map((v,i)=>{const b=document.createElement('button');b.textContent=v[0];b.onclick=()=>view(i);document.getElementById('views').append(b);return b});
+const list=a=>`<ul>${a.map(x=>`<li>${x}</li>`).join('')}</ul>`;
+function paint(keep,on,sel){for(const id in els){els[id].classList.toggle('dim',!!keep&&!keep.has(id));els[id].classList.toggle('sel',id==sel);els[id].classList.toggle('near',!!sel&&id!=sel&&keep.has(id))}
+ edges.forEach(e=>{const o=on(e);e.g.classList.toggle('on',!!keep&&o);e.g.classList.toggle('dim',!!keep&&!o)})}
+function view(i){const[t,k,d,l]=views[i],s=k&&new Set(k);btns.forEach((b,j)=>b.setAttribute('aria-pressed',i==j));
+ paint(s,e=>!s||(s.has(e.a)&&s.has(e.b)));info.innerHTML=`<h2>${t}</h2><p>${d}</p>${list(l)}`}
+function pick(id){const[,,,t,s,f,l,d,pr,rel=[]]=N[id];btns.forEach(b=>b.setAttribute('aria-pressed',false));
+ const mine=edges.filter(e=>e.a==id||e.b==id),keep=new Set([id,...rel,...mine.flatMap(e=>[e.a,e.b])]);paint(keep,e=>mine.includes(e),id);
+ const link=k=>`<button class="link" data-id="${k}">${N[k][3]}</button>`;
+ const con=mine.map(e=>`${e.a==id?'→ '+link(e.b):'← '+link(e.a)}${e.t?': '+e.t:''}${e.br?' (вероятно, не работает)':''}`);
+ info.innerHTML=`<h2>${t}</h2>${f?`<code>terraform/aws/${f}</code>`:''}<p>${d}</p>`
+ +(l?`<h3>Проблемы, уровень <span class="lvl ${l}">${l[0].toUpperCase()+l.slice(1)}</span></h3>${list(pr)}`:'')
+ +(con.length?`<h3>Стрелки на схеме</h3>${list(con)}`:'')+(rel.length?`<h3>Ещё связано</h3>${list(rel.map(link))}`:'')
+ +(!con.length&&!rel.length?'<p>Связей с другими блоками в коде нет.</p>':'');
+ info.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{pick(b.dataset.id);els[b.dataset.id].focus()})}
+view(0);
+if(N[location.hash.slice(1)])pick(location.hash.slice(1));
+</script>
+</body>
+</html>
