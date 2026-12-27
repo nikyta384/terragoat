@@ -47,3 +47,15 @@ variable "neptune-dbname" {
   description = "Name of the Neptune graph database"
   default     = "neptunedb1"
 }
+
+variable "es_allowed_role_arns" {
+  type        = list(string)
+  description = "Full ARNs of the IAM roles allowed to access the Elasticsearch domain"
+
+  validation {
+    condition = length(var.es_allowed_role_arns) > 0 && alltrue([
+      for arn in var.es_allowed_role_arns : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$", arn))
+    ])
+    error_message = "Specify at least one full IAM role ARN. Wildcards and the account root are not allowed."
+  }
+}

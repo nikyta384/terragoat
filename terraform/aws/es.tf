@@ -15,6 +15,12 @@ resource "aws_elasticsearch_domain" "monitoring-framework" {
     ebs_enabled = true
     volume_size = 30
   }
+
+  domain_endpoint_options {
+    enforce_https       = true
+    tls_security_policy = "Policy-Min-TLS-1-2-2019-07"
+  }
+
   tags = {
     git_commit           = "e6d83b21346fe85d4fe28b16c0b2f1e0662eb1d7"
     git_file             = "terraform/aws/es.tf"
@@ -29,12 +35,17 @@ resource "aws_elasticsearch_domain" "monitoring-framework" {
 
 data aws_iam_policy_document "policy" {
   statement {
-    actions = ["es:*"]
+    actions = [
+      "es:ESHttpGet",
+      "es:ESHttpHead",
+      "es:ESHttpPost",
+      "es:ESHttpPut",
+    ]
     principals {
       type        = "AWS"
-      identifiers = ["*"]
+      identifiers = var.es_allowed_role_arns
     }
-    resources = ["*"]
+    resources = ["${aws_elasticsearch_domain.monitoring-framework.arn}/*"]
   }
 }
 
