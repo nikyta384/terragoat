@@ -1,6 +1,6 @@
 resource "aws_db_instance" "default" {
 
-  name                   = var.dbname
+  db_name                = var.dbname
   engine                 = "mysql"
   option_group_name      = aws_db_option_group.default.name
   parameter_group_name   = aws_db_parameter_group.default.name
@@ -12,7 +12,8 @@ resource "aws_db_instance" "default" {
   instance_class          = "db.t3.micro"
   allocated_storage       = "20"
   username                = "admin"
-  password                = var.password
+  password_wo             = ephemeral.vault_kv_secret_v2.db.data.password
+  password_wo_version     = 1 # Increase after every password change in Vault
   apply_immediately       = true
   multi_az                = false
   backup_retention_period = 0
@@ -34,11 +35,6 @@ resource "aws_db_instance" "default" {
     git_repo             = "terragoat"
     yor_trace            = "47c13290-c2ce-48a7-b666-1b0085effb92"
   })
-
-  # Ignore password changes from tf plan diff
-  lifecycle {
-    ignore_changes = ["password"]
-  }
 }
 
 resource "aws_db_option_group" "default" {
@@ -235,17 +231,30 @@ sudo yum -y install httpd php php-mysqlnd
 sudo systemctl enable httpd 
 sudo systemctl start httpd
 
+# The server gets the password from Vault itself, so user_data does not contain it
+sudo yum -y install yum-utils
+sudo yum-config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
+sudo yum -y install vault
+export VAULT_ADDR='${var.vault_addr}'
+VAULT_TOKEN="$(vault login -method=aws -token-only role=${var.vault_role})"
+export VAULT_TOKEN
+DB_PASSWORD="$(vault kv get -mount=secret -field=password terragoat/db)"
+[ -n "$DB_PASSWORD" ] || { echo "Vault did not return the password" >&2; exit 1; }
+
 sudo mkdir /var/www/inc
+install -m 600 /dev/null /tmp/dbinfo.inc
 cat << EnD > /tmp/dbinfo.inc
 <?php
 define('DB_SERVER', '${aws_db_instance.default.endpoint}');
 define('DB_USERNAME', '${aws_db_instance.default.username}');
-define('DB_PASSWORD', '${var.password}');
-define('DB_DATABASE', '${aws_db_instance.default.name}');
+define('DB_PASSWORD', '$DB_PASSWORD');
+define('DB_DATABASE', '${aws_db_instance.default.db_name}');
 ?>
 EnD
-sudo mv /tmp/dbinfo.inc /var/www/inc 
-sudo chown root:root /var/www/inc/dbinfo.inc
+unset DB_PASSWORD VAULT_TOKEN
+sudo mv /tmp/dbinfo.inc /var/www/inc
+sudo chown root:apache /var/www/inc/dbinfo.inc
+sudo chmod 640 /var/www/inc/dbinfo.inc
 
 cat << EnD > /tmp/index.php
 <?php include "../inc/dbinfo.inc"; ?>

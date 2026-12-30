@@ -36,12 +36,6 @@ variable "dbname" {
   default     = "db1"
 }
 
-variable "password" {
-  type        = string
-  description = "Database password"
-  default     = "Aa1234321Bb"
-}
-
 variable "neptune-dbname" {
   type        = string
   description = "Name of the Neptune graph database"
@@ -58,4 +52,14 @@ variable "es_allowed_role_arns" {
     ])
     error_message = "Specify at least one full IAM role ARN. Wildcards and the account root are not allowed."
   }
+}
+
+variable "vault_addr" {
+  type        = string
+  description = "Vault address reachable from the web server, for example https://vault.example.com:8200"
+}
+
+variable "vault_role" {
+  type        = string
+  description = "Vault AWS auth role bound to the web server IAM role"
 }
