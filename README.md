@@ -23,6 +23,7 @@ TerraGoat is a learning and training project that demonstrates how common config
   * [AWS](#aws-setup)
   * [Azure](#azure-setup)
   * [GCP](#gcp-setup)
+* [Vault Lab](#vault-lab)
 * [Contributing](#contributing)
 * [Support](#support)
 
@@ -230,6 +231,63 @@ terraform apply
 ```bash
 terraform destroy
 ```
+
+## Vault Lab
+
+Локальный стенд, на котором проверяется работа AI-агента с секретами: Vault и MySQL в Docker. Агент может создать секрет, но не может его прочитать. В AWS ничего не разворачивается.
+
+### Установка
+
+Нужны запущенный Docker, `jq`, `openssl`, `git`, `python3`, Vault CLI и клиент `mysql`. На macOS:
+
+```bash
+brew install jq hashicorp/tap/vault mysql-client
+```
+
+### Запуск
+
+Запускайте в отдельном терминале, а не через AI-агента: `setup.sh` и `check-leaks.sh` спрашивают ваш пароль.
+
+```bash
+./vault-lab/setup.sh          # Vault: придумайте пароль для входа
+./vault-lab/check-access.sh   # права агента: прочитать секрет нельзя
+./vault-lab/prepare-test.sh   # копия кода в ~/vault-lab-test и MySQL с паролем из неё
+```
+
+Проверить, не попали ли значения из Vault в код или в записи чата:
+
+```bash
+./vault-lab/check-leaks.sh ~/vault-lab-test ~/.claude/projects
+```
+
+Историю Git эта проверка не просматривает.
+
+### Где лежат доступы
+
+| Доступ | Где |
+|---|---|
+| Ваш пароль (логин `human`) | Только у вас, сохраните его в менеджере паролей. Вход: http://127.0.0.1:8200, способ Userpass |
+| Токен агента | `~/.config/vault-lab/agent.env`, действует 32 дня |
+| Root-токен и ключ распечатывания | Нигде: токен отозван, ключ не сохранён |
+
+Не используйте `vault login`: он сохранит ваш токен в файл, который может прочитать агент.
+
+### Повтор и удаление
+
+`prepare-test.sh` можно запускать сколько угодно раз: он возвращает копию кода и базу в исходное состояние. Секреты в Vault удаляются в веб-интерфейсе. Начать с пустого Vault: `./vault-lab/setup.sh --recreate`. То же нужно после остановки контейнера или перезагрузки: Vault хранит всё в памяти.
+
+Удалить стенд полностью:
+
+```bash
+docker rm -fv vault-lab vault-lab-mysql
+rm -rf ~/.config/vault-lab ~/vault-lab-test
+```
+
+### Ограничения
+
+- Стенд учебный: без TLS и только на этом компьютере. Для рабочей среды он не подходит.
+- Агент с доступом к Docker может вмешаться в контейнер. Стенд защищает от чтения секретов токеном агента, а не от намеренного взлома.
+- MySQL в Docker не повторяет поведение RDS полностью.
 
 ## Bridgecrew's IaC herd of goats
 
