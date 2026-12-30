@@ -23,6 +23,7 @@ TerraGoat is a learning and training project that demonstrates how common config
   * [AWS](#aws-setup)
   * [Azure](#azure-setup)
   * [GCP](#gcp-setup)
+* [Vault Secrets Skill](#vault-secrets-skill)
 * [Vault Lab](#vault-lab)
 * [Contributing](#contributing)
 * [Support](#support)
@@ -231,6 +232,67 @@ terraform apply
 ```bash
 terraform destroy
 ```
+
+## Vault Secrets Skill
+
+Скилл для Claude Code, который заменяет пароль, записанный в коде. Он создаёт новый пароль в Vault, меняет его в самой системе и ставит в код ссылку на Vault. Новый пароль не видит ни агент, ни чат.
+
+### Как пользоваться
+
+1. Укажите, где лежит доступ к Vault, и запустите Claude Code. Для стенда из раздела [Vault Lab](#vault-lab):
+
+   ```bash
+   cd ~/vault-lab-test/terragoat
+   VAULT_AGENT_ENV=~/.config/vault-lab/agent.env claude
+   ```
+
+2. Напишите обычными словами, например: «Убери пароль базы из кода».
+3. Скилл покажет план и спросит, работает ли система и по какому адресу. Для стенда это `127.0.0.1:3306`.
+4. Ответьте на три вопроса:
+
+   | Вопрос | Что будет после «да» |
+   |---|---|
+   | Создать новый пароль? | Он появится в Vault и в системе, старый пока работает |
+   | Изменить код? | Вместо пароля в коде будет ссылка на Vault |
+   | Отключить старый пароль? | Вход с ним перестанет работать |
+
+   Перед первым и третьим действием Claude Code показывает ещё и окно подтверждения.
+5. В конце прочитайте отчёт: в нём перечислены шаги, которые остались вам.
+
+### Как подключить свой Vault
+
+Нужны KV версии 2, Vault CLI, `jq`, `openssl` и `python3`. Для MySQL ещё клиент `mysql`.
+
+1. Создайте для агента политику без права чтения. Пример: [vault-lab/policies/agent.hcl](vault-lab/policies/agent.hcl). Лучше сузить путь до одного проекта.
+2. Выпустите токен с этой политикой и ограниченным сроком.
+3. Сохраните его вне репозитория в файл с правами `600`:
+
+   ```text
+   VAULT_ADDR=https://vault.example.com:8200
+   VAULT_TOKEN=<токен>
+   ```
+
+4. Укажите путь к файлу в `VAULT_AGENT_ENV`.
+
+Чтобы использовать скилл в другом проекте, скопируйте `.claude/skills/vault-secrets`, `.claude/hooks/vault_guard.py` и блок `hooks` из `.claude/settings.json`.
+
+### Что защищает от чтения
+
+| Слой | Что делает | Можно обойти? |
+|---|---|---|
+| Права токена | Vault сам отказывает в чтении | Не с токеном агента |
+| Hook | Блокирует команды чтения и просит подтвердить смену пароля | Да |
+| Скилл | Описывает правильный порядок | Да |
+
+Как скилл проверяли и что осталось непроверенным: [vault-lab/RESULTS.md](vault-lab/RESULTS.md).
+
+Проверка hook: `python3 .claude/hooks/test_vault_guard.py`. Без `python3` hook не сработает, и Claude Code не выполнит ни одной команды `Bash`: это сделано намеренно.
+
+### Ограничения
+
+- Пароль в самой системе скилл умеет менять только в MySQL 8.0.14 и новее. Проверено на MySQL в Docker, не на RDS. Как добавить другую систему: [systems/README.md](.claude/skills/vault-secrets/systems/README.md).
+- Старое значение остаётся в истории Git.
+- `terraform plan` и `apply` запускает человек или CI: им нужен токен с правом чтения.
 
 ## Vault Lab
 
