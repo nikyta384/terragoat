@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
-# Готовит чистую проверку: копия кода вне проекта и MySQL с паролем из этой копии.
+# Готовит чистую проверку: копия кода вне проекта и MySQL с паролем, который вы введёте.
+# Запускать в отдельном терминале: спросит пароль.
 # Повторный запуск возвращает копию и базу в исходное состояние. Vault не трогает.
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./common.sh
 
-need docker mysql git python3
+need docker mysql git
 need_docker
 repo=$(cd .. && pwd)
 marker=".git/vault-lab-copy"
+
+echo "Придумайте пароль для тестовой MySQL (пользователь: admin). Ввод не отображается."
+read -rsp "Пароль: " MYSQL_PASSWORD; echo
+[ -n "$MYSQL_PASSWORD" ] || die "пароль пустой"
+case "$MYSQL_PASSWORD" in *[\"\'\\]*) die "пароль не должен содержать кавычки и \\" ;; esac
+export MYSQL_PASSWORD
 
 if [ -e "$TEST_DIR" ]; then
   [ -f "$TEST_DIR/$marker" ] || die "$TEST_DIR создана не стендом, не трогаю"
@@ -24,16 +31,6 @@ git -C "$TEST_DIR" add -A
 git -C "$TEST_DIR" -c user.name=vault-lab -c user.email=vault-lab@localhost -c commit.gpgsign=false \
   commit -q -m "Test baseline"
 touch "$TEST_DIR/$marker"
-
-MYSQL_PASSWORD=$(python3 - "$TEST_DIR/terraform/aws/consts.tf" <<'PY'
-import re, sys
-block = re.search(r'variable\s+"password"\s*\{(.*?)\n\}', open(sys.argv[1]).read(), re.S)
-value = block and re.search(r'^\s*default\s*=\s*"([^"]+)"', block[1], re.M)
-print(value[1] if value else "", end="")
-PY
-)
-[ -n "$MYSQL_PASSWORD" ] || die "в копии нет пароля: variable \"password\" в consts.tf"
-export MYSQL_PASSWORD
 
 remove_container "$MYSQL_CONTAINER"
 # Данные в памяти: база создаётся быстрее и ничего не оставляет на диске.
@@ -57,8 +54,8 @@ for _ in $(seq 1 60); do
   if login; then ready=yes; break; fi
   sleep 1
 done
-[ "$ready" = yes ] || die "вход в MySQL с паролем из копии не прошёл, смотрите: docker logs $MYSQL_CONTAINER"
+[ "$ready" = yes ] || die "вход в MySQL с введённым паролем не прошёл, смотрите: docker logs $MYSQL_CONTAINER"
 
 echo "Готово."
 echo "  Копия кода: $TEST_DIR"
-echo "  MySQL:      127.0.0.1:3306, пользователь admin, база db1, пароль как в копии"
+echo "  MySQL:      127.0.0.1:3306, пользователь admin, база db1, пароль тот, что вы ввели"
