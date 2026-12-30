@@ -49,9 +49,10 @@ done
 [ "$code" = 2 ] || die "Vault не ответил за 30 секунд"
 
 # Ключ и root-токен живут только в переменных этого скрипта.
+# printf, а не <<<: старый bash в macOS для <<< создаёт временный файл.
 init=$(vault operator init -key-shares=1 -key-threshold=1 -format=json)
-jq -rj '.unseal_keys_b64[0]' <<<"$init" | vault write sys/unseal key=- >/dev/null
-VAULT_TOKEN=$(jq -r '.root_token' <<<"$init"); export VAULT_TOKEN
+printf '%s' "$init" | jq -rj '.unseal_keys_b64[0]' | vault write sys/unseal key=- >/dev/null
+VAULT_TOKEN=$(printf '%s' "$init" | jq -r '.root_token'); export VAULT_TOKEN
 unset init
 
 for _ in $(seq 1 30); do
